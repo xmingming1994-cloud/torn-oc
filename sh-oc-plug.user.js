@@ -1,7 +1,7 @@
-﻿// ==UserScript==
+// ==UserScript==
 // @name         托恩帮派犯罪简化显示 - SH专供
 // @namespace    http://tampermonkey.net/
-// @version      1.3.3
+// @version      1.3.7
 // @description  SH专供
 // @author       ziyee原创 | mingMingMing抄袭魔改
 // @match        https://www.torn.com/*
@@ -9,6 +9,7 @@
 // @grant        GM_getValue
 // @grant        GM_xmlhttpRequest
 // @connect      raw.giteeusercontent.com
+// @connect      raw.githubusercontent.com
 // @updateURL    https://raw.giteeusercontent.com/xiao_ming007/torn-oc-dafuofan/raw/master/sh-oc-plug.user.js
 // @downloadURL  https://raw.giteeusercontent.com/xiao_ming007/torn-oc-dafuofan/raw/master/sh-oc-plug.user.js
 // ==/UserScript==
@@ -72,7 +73,12 @@
   //   "MANAGER_CARE":       ["管理员关注OC1"]
   // }
   const JSON_CONFIG = {
-    url: "https://raw.giteeusercontent.com/xiao_ming007/torn-oc-dafuofan/raw/master/sh-oc-config.example.json",
+    // gitee 和 GitHub 镜像内容相同：两路并行拉，哪路先成功用哪路（国内常拉不到 GitHub，海外常拉不到 gitee）
+    urls: [
+      "https://raw.giteeusercontent.com/xiao_ming007/torn-oc-dafuofan/raw/master/sh-oc-config.example.json",
+      "https://raw.githubusercontent.com/xmingming1994-cloud/torn-oc/refs/heads/master/sh-oc-config.example.json",
+    ],
+    timeoutMs: 10000,             // 每一路的超时
     cacheHours: 1,                // 缓存时间（小时）
   };
 
@@ -103,6 +109,26 @@
   ];
   const DEFAULT_RESTRICTION_OC_LIST = [];
   const DEFAULT_MANAGER_CARE = [];
+  const DEFAULT_PLUGIN_INFO = {
+    announcement: "",
+    help: {
+      howTo: "OC 卡片已按推荐程度自动排序，从上到下、从左到右找空位加入即可。",
+      colors: {
+        green:  "你的成功率在最佳区间，优先选择。如果有停转的绿色岗位，优先加停转的。",
+        yellow: "成功率在可接受范围，绿色没有合适的再考虑黄色。同样优先停转的。",
+        red:    "成功率不达标，Join 按钮已禁用，请勿强行加入。",
+        black:  "该岗位无成功率配置（1-6 级 OC 常见），可以加入，按成功率高的优先。",
+      },
+      features: [
+        "OC 卡片和卡片内岗位均已自动排序，绿色优先",
+        "空转时间：绿色 <1天，橙色 1-2天，红色 >2天",
+        "红色横幅【这个OC不做】表示黑名单或高级无配置",
+        "点击【已加载】可手动刷新云端数据",
+        "点卡片上的【📖 任务描述】可查看 OC 原始任务描述",
+      ],
+      contact: "有 bug 请联系六神水和3明修复 🙏",
+    },
+  };
   const DEFAULT_INFLUENCE = {
     "Ship Happens":            { "Hustler": 25.98, "Assassin": 3.29, "Interrogator": 39.45, "Engineer": 15.62, "Spy": 15.66 },
     "Mob Mentality":           { "Looter #1": 33.9665, "Looter #2": 26.4885, "Looter #3": 18.3644, "Looter #4": 21.1805 },
@@ -130,11 +156,12 @@
     "Cleared for Takeoff":     { "Assassin": 18.1558, "Imitator": 24.939, "Interrogator": 25.1839, "Lookout": 8.3728, "Pickpocket": 12.032, "Techie": 11.3164 },
     "Lock Stock":              { "Muscle #1": 11.942, "Muscle #2": 11.942, "Hacker": 18.4076, "Smuggler": 17.4424, "Assassin": 40.266 },
     "Hostile Takeover":        { "Hacker": 11.1545, "Engineer": 15.2404, "Cat Burglar": 16.003, "Kidnapper": 12.9808, "Negotiator": 23.9526, "Muscle": 20.6687 },
+    "Caught in the Crossfire": { "Assassin #1": 20, "Assassin #2": 20, "Sniper #1": 20, "Sniper #2": 20, "Enforcer": 20 },
   };
   const DEFAULT_CPRRange = {
     "Ship Happens": {
-      "Hustler":       { greenRange: [65, 100], yellowRange: [0, 0] },
-      "Assassin":      { greenRange: [60, 100], yellowRange: [0, 0] },
+      "Hustler":       { greenRange: [70, 100], yellowRange: [65, 69] },
+      "Assassin":      { greenRange: [70, 100], yellowRange: [60, 69] },
       "Engineer":      { greenRange: [60, 100], yellowRange: [0, 0] },
       "Interrogator":  { greenRange: [65, 100], yellowRange: [0, 0] },
       "Spy":           { greenRange: [65, 100], yellowRange: [0, 0] },
@@ -142,39 +169,46 @@
     "Blast from the Past": {
       "Picklock #1":  { greenRange: [55, 100], yellowRange: [70, 100] },
       "Hacker":       { greenRange: [55, 100], yellowRange: [70, 100] },
-      "Engineer":     { greenRange: [65, 100], yellowRange: [0, 0] },
-      "Bomber":       { greenRange: [65, 100], yellowRange: [0, 0] },
+      "Engineer":     { greenRange: [70, 100], yellowRange: [0, 0] },
+      "Bomber":       { greenRange: [70, 100], yellowRange: [0, 0] },
       "Muscle":       { greenRange: [65, 100], yellowRange: [0, 0] },
       "Picklock #2":  { greenRange: [55, 100], yellowRange: [65, 100] },
     },
     "Break the Bank": {
       "Robber":     { greenRange: [65, 100], yellowRange: [0, 0] },
       "Muscle #1":  { greenRange: [65, 100], yellowRange: [0, 0] },
-      "Muscle #2":  { greenRange: [60, 100], yellowRange: [0, 0] },
-      "Thief #1":   { greenRange: [60, 100], yellowRange: [65, 100] },
-      "Muscle #3":  { greenRange: [65, 100], yellowRange: [0, 0] },
+      "Muscle #2":  { greenRange: [65, 100], yellowRange: [60, 64] },
+      "Thief #1":   { greenRange: [65, 100], yellowRange: [60, 64] },
+      "Muscle #3":  { greenRange: [70, 100], yellowRange: [65, 69] },
       "Thief #2":   { greenRange: [65, 100], yellowRange: [0, 0] },
     },
     "Clinical Precision": {
       "Imitator":     { greenRange: [65, 100], yellowRange: [0, 0] },
       "Cat Burglar":  { greenRange: [60, 100], yellowRange: [0, 0] },
       "Assassin":     { greenRange: [60, 100], yellowRange: [0, 0] },
-      "Cleaner":      { greenRange: [60, 100], yellowRange: [0, 0] },
+      "Cleaner":      { greenRange: [65, 100], yellowRange: [0, 0] },
     },
     "Window of Opportunity": {
       "Engineer":   { greenRange: [60, 100], yellowRange: [65, 100] },
-      "Looter #1":  { greenRange: [55, 100], yellowRange: [74, 100] },
+      "Looter #1":  { greenRange: [65, 100], yellowRange: [74, 100] },
       "Looter #2":  { greenRange: [65, 100], yellowRange: [0, 0] },
-      "Muscle #1":  { greenRange: [65, 100], yellowRange: [0, 0] },
-      "Muscle #2":  { greenRange: [65, 100], yellowRange: [73, 100] },
+      "Muscle #1":  { greenRange: [70, 100], yellowRange: [0, 0] },
+      "Muscle #2":  { greenRange: [55, 100], yellowRange: [0, 0] },
     },
     "Cleared for Takeoff": {
-      "Imitator":      { greenRange: [65, 100], yellowRange: [0, 0] },
-      "Techie":        { greenRange: [55, 100], yellowRange: [72, 100] },
-      "Pickpocket":    { greenRange: [55, 100], yellowRange: [72, 100] },
+      "Imitator":      { greenRange: [70, 100], yellowRange: [65, 69] },
+      "Techie":        { greenRange: [55, 100], yellowRange: [0, 0] },
+      "Pickpocket":    { greenRange: [65, 100], yellowRange: [55, 64] },
       "Lookout":       { greenRange: [55, 100], yellowRange: [65, 100] },
-      "Assassin":      { greenRange: [65, 100], yellowRange: [0, 0] },
+      "Assassin":      { greenRange: [70, 100], yellowRange: [65, 69] },
       "Interrogator":  { greenRange: [65, 100], yellowRange: [0, 0] },
+    },
+    "Caught in the Crossfire": {
+      "Assassin #1":  { greenRange: [65, 100], yellowRange: [0, 0] },
+      "Assassin #2":  { greenRange: [55, 100], yellowRange: [0, 0] },
+      "Sniper #1":    { greenRange: [60, 100], yellowRange: [0, 0] },
+      "Sniper #2":    { greenRange: [65, 100], yellowRange: [0, 0] },
+      "Enforcer":     { greenRange: [65, 100], yellowRange: [0, 0] },
     },
   };
 
@@ -522,20 +556,15 @@
     const info = GM_getValue(GM_STORAGE_KEYS.PLUGIN_INFO, null);
     const help = info?.help || {};
     const colors = help.colors || {};
-    const features = help.features || [
-      "OC 卡片和卡片内岗位均已自动排序，绿色优先",
-      "空转时间：绿色 <1天，橙色 1-2天，红色 >2天",
-      "红色横幅【这个OC不做】表示黑名单或高级无配置",
-      "点击【已加载】可手动刷新云端数据",
-      "点卡片上的【📖 任务描述】可查看 OC 原始任务描述",
-    ];
-    const howTo   = help.howTo   || "OC 卡片已按推荐程度自动排序，从上到下、从左到右找空位加入即可。";
-    const contact = help.contact || "有 bug 请联系六神水和3明修复 🙏";
+    const defHelp = DEFAULT_PLUGIN_INFO.help;
+    const features = help.features || defHelp.features;
+    const howTo   = help.howTo   || defHelp.howTo;
+    const contact = help.contact || defHelp.contact;
 
-    const green  = colors.green  || "你的成功率在最佳区间，优先选择。如果有停转的绿色岗位，优先加停转的。";
-    const yellow = colors.yellow || "成功率在可接受范围，绿色没有合适的再考虑黄色。同样优先停转的。";
-    const red    = colors.red    || "成功率不达标，Join 按钮已禁用，请勿强行加入。";
-    const black  = colors.black  || "该岗位无成功率配置（1-6 级 OC 常见），可以加入，按成功率高的优先。";
+    const green  = colors.green  || defHelp.colors.green;
+    const yellow = colors.yellow || defHelp.colors.yellow;
+    const red    = colors.red    || defHelp.colors.red;
+    const black  = colors.black  || defHelp.colors.black;
 
     const featuresHtml = features.map(f => {
       // 特殊处理"这个OC不做"高亮
@@ -670,15 +699,15 @@
   // ==================== JSON 数据拉取（替换飞书） ====================
 
   /**
-   * 从远程 JSON URL 拉取全部数据并写入 GM 存储
+   * 拉一路配置：HTTP 200 且 JSON 能解析才算成功
+   * 返回 { promise, abort }
    */
-  function fetchAllDataFromJSON() {
-    console.log("[JSON] 开始拉取配置数据...");
-
-    return new Promise((resolve, reject) => {
-      GM_xmlhttpRequest({
+  function fetchConfigFromUrl(url) {
+    let req = null;
+    const promise = new Promise((resolve, reject) => {
+      req = GM_xmlhttpRequest({
         method: "GET",
-        url: JSON_CONFIG.url,
+        url: url,
         responseType: "text",
         headers: {
           "Accept": "application/json",
@@ -689,33 +718,7 @@
             return;
           }
           try {
-            const data = JSON.parse(response.responseText);
-
-            // 直接使用 JSON 中的数据（无需 transform）
-            const influence          = data.INFLUENCE          || {};
-            const cprRange           = data.CPRRange           || {};
-            const ocNotDo            = data.OC_NOT_DO          || [];
-            const restrictionOcList  = data.RESTRICTION_OC_LIST|| [];
-            const managerCare        = data.MANAGER_CARE       || [];
-            const pluginInfo         = data.PLUGIN_INFO        || null;
-
-            GM_setValue(GM_STORAGE_KEYS.INFLUENCE,           influence);
-            GM_setValue(GM_STORAGE_KEYS.CPRRange,            cprRange);
-            GM_setValue(GM_STORAGE_KEYS.OC_NOT_DO,           ocNotDo);
-            GM_setValue(GM_STORAGE_KEYS.RESTRICTION_OC_LIST, restrictionOcList);
-            GM_setValue(GM_STORAGE_KEYS.MANAGER_CARE,        managerCare);
-            GM_setValue(GM_STORAGE_KEYS.LAST_UPDATE,         Date.now());
-            if (pluginInfo) GM_setValue(GM_STORAGE_KEYS.PLUGIN_INFO, pluginInfo);
-
-            console.log(`[JSON] 数据拉取成功!`);
-            console.log(`[JSON]   - OC_NOT_DO: ${ocNotDo.length} 条`);
-            console.log(`[JSON]   - RESTRICTION_OC_LIST: ${restrictionOcList.length} 条`);
-            console.log(`[JSON]   - MANAGER_CARE: ${managerCare.length} 条`);
-            console.log(`[JSON]   - INFLUENCE: ${Object.keys(influence).length} 个OC`);
-            console.log(`[JSON]   - CPRRange: ${Object.keys(cprRange).length} 个OC`);
-            console.log(`[JSON]   - 更新时间: ${new Date().toLocaleString()}`);
-
-            resolve();
+            resolve(JSON.parse(response.responseText));
           } catch (e) {
             reject(new Error("JSON 解析失败: " + e.message));
           }
@@ -726,8 +729,67 @@
         ontimeout: function () {
           reject(new Error("请求超时"));
         },
-        timeout: 10000,
+        timeout: JSON_CONFIG.timeoutMs,
       });
+    });
+    return { promise, abort: () => { try { req && req.abort && req.abort(); } catch (e) {} } };
+  }
+
+  /**
+   * 所有地址并行拉，第一个成功的生效，其余忽略；全部失败才 reject
+   */
+  function fetchFirstConfig(urls) {
+    return new Promise((resolve, reject) => {
+      const reqs = urls.map(fetchConfigFromUrl);
+      const errors = [];
+      let done = false;
+      let failed = 0;
+      reqs.forEach((r, i) => {
+        r.promise.then((data) => {
+          if (done) return;
+          done = true;
+          reqs.forEach((o, j) => { if (j !== i) o.abort(); });
+          resolve({ data, url: urls[i] });
+        }, (e) => {
+          errors[i] = `${urls[i]} -> ${e.message}`;
+          if (++failed === urls.length && !done) {
+            reject(new Error("全部配置地址拉取失败: " + errors.join(" | ")));
+          }
+        });
+      });
+    });
+  }
+
+  /**
+   * 从远程 JSON URL（gitee / GitHub 并行）拉取全部数据并写入 GM 存储
+   */
+  function fetchAllDataFromJSON() {
+    console.log("[JSON] 开始拉取配置数据...");
+
+    return fetchFirstConfig(JSON_CONFIG.urls).then(({ data, url }) => {
+      // 直接使用 JSON 中的数据（无需 transform）
+      const influence          = data.INFLUENCE          || {};
+      const cprRange           = data.CPRRange           || {};
+      const ocNotDo            = data.OC_NOT_DO          || [];
+      const restrictionOcList  = data.RESTRICTION_OC_LIST|| [];
+      const managerCare        = data.MANAGER_CARE       || [];
+      const pluginInfo         = data.PLUGIN_INFO        || null;
+
+      GM_setValue(GM_STORAGE_KEYS.INFLUENCE,           influence);
+      GM_setValue(GM_STORAGE_KEYS.CPRRange,            cprRange);
+      GM_setValue(GM_STORAGE_KEYS.OC_NOT_DO,           ocNotDo);
+      GM_setValue(GM_STORAGE_KEYS.RESTRICTION_OC_LIST, restrictionOcList);
+      GM_setValue(GM_STORAGE_KEYS.MANAGER_CARE,        managerCare);
+      GM_setValue(GM_STORAGE_KEYS.LAST_UPDATE,         Date.now());
+      if (pluginInfo) GM_setValue(GM_STORAGE_KEYS.PLUGIN_INFO, pluginInfo);
+
+      console.log(`[JSON] 数据拉取成功! 来源: ${url}`);
+      console.log(`[JSON]   - OC_NOT_DO: ${ocNotDo.length} 条`);
+      console.log(`[JSON]   - RESTRICTION_OC_LIST: ${restrictionOcList.length} 条`);
+      console.log(`[JSON]   - MANAGER_CARE: ${managerCare.length} 条`);
+      console.log(`[JSON]   - INFLUENCE: ${Object.keys(influence).length} 个OC`);
+      console.log(`[JSON]   - CPRRange: ${Object.keys(cprRange).length} 个OC`);
+      console.log(`[JSON]   - 更新时间: ${new Date().toLocaleString()}`);
     });
   }
 
@@ -984,14 +1046,17 @@
         const [yellowMin, yellowMax] = cprRanges.yellowRange;
         const [greenMin, greenMax]   = cprRanges.greenRange;
 
-        if (playerCPR < greenMin) {
+        // 黄色 = 次优，和 checkCPRRangeStatus 一样先判黄。
+        // 黄区可以在绿区上面（CPR 高、留给更重要的岗位），也可以在绿区下面（软门槛：能进但不是最优）
+        const inYellow = yellowMin <= yellowMax && playerCPR >= yellowMin && playerCPR <= yellowMax;
+        if (inYellow) {
+          cprHint = "CPR一般";
+        } else if (playerCPR < greenMin) {
           cprHint = "CPR过低";
         } else if (playerCPR > greenMax) {
           cprHint = "CPR过高";
         } else if (greenMin <= greenMax && playerCPR >= greenMin && playerCPR <= greenMax) {
-          // 在绿色范围内，再看是否也在黄色范围（黄色优先，但提示仍为合适）
-          const inYellow = yellowMin <= yellowMax && playerCPR >= yellowMin && playerCPR <= yellowMax;
-          cprHint = inYellow ? "CPR一般" : "CPR合适";
+          cprHint = "CPR合适";
         }
       }
     }
@@ -1275,7 +1340,10 @@
         return infA - infB;
       }
 
-      // 有CPRRange数据的：同组内按权重降序
+      // 黄色（次优）：按岗位重要程度（INFLUENCE 权重）从低到高，次优的人先占影响小的位置
+      if (cprStatusA === "yellow") return infA - infB;
+
+      // 绿色和红色：同组内按权重降序
       return infB - infA;
     });
 
@@ -1797,7 +1865,30 @@
 
     const myId = getCurrentPlayerId();
 
+    // 过期中 > 停转 > 全新招募（还没人进）> 进行中；前三种各自内部再按下面的价值顺序分先后
     const weight = { "": 0, expiring: 1, paused: 2, recruiting: 3, active: 4 };
+
+    // 价值顺序：6人8 > 5人8 > 4人8 > Cleared for Takeoff > 其他 6人7 > 5人7 > 其余
+    const getValueRank = (card) => {
+      const levelVal = card.querySelector('[class*="levelValue_"]');
+      const level = levelVal ? parseInt(levelVal.textContent.trim(), 10) : 0;
+      const size = getSlotWrappers(card).length;
+      const name = card.querySelector('[class*="panelTitle_"]')?.textContent.trim() || "";
+      if (level >= 8) return size >= 6 ? 0 : size === 5 ? 1 : 2;
+      if (level === 7) {
+        if (name.includes("Cleared for Takeoff")) return 3;
+        return size >= 6 ? 4 : 5;
+      }
+      return 6;
+    };
+
+    const hasGreenSlot = (card) => {
+      const crimeName = card.querySelector('[class*="panelTitle_"]')?.textContent.trim() || "";
+      return Array.from(card.querySelectorAll('[class*="waitingJoin_"]')).some((slot) => {
+        const jobName = slot.querySelector('[class*="title_"]')?.textContent.trim();
+        return jobName && checkCPRRangeStatus(card, crimeName, jobName) === "green";
+      });
+    };
 
     const getActiveSortValue = (card) => {
       const timerEl      = getSafeTimerElement(card);
@@ -1864,6 +1955,16 @@
       const weightB  = weight[statusB] || 5;
       if (weightA !== weightB) return weightA - weightB;
 
+      // 同为过期中、同为停转、同为全新招募：有绿色空位的在前，再按价值顺序
+      if (weightA >= 1 && weightA <= 3) {
+        const greenA = hasGreenSlot(a) ? 0 : 1;
+        const greenB = hasGreenSlot(b) ? 0 : 1;
+        if (greenA !== greenB) return greenA - greenB;
+        const valueA = getValueRank(a);
+        const valueB = getValueRank(b);
+        if (valueA !== valueB) return valueA - valueB;
+      }
+
       if (statusA === "active" && statusB === "active") {
         return getActiveSortValue(a) - getActiveSortValue(b);
       }
@@ -1880,7 +1981,6 @@
     const isCompletedPage= currentTab === "completed";
 
     const cards = document.querySelectorAll("[data-oc-id]");
-    updateMembershipStatus(cards);
     cards.forEach((c) => {
       if (isCompletedPage) {
         applyCornerNumbers(c);
@@ -2079,8 +2179,7 @@
 
   // ==================== 启动 ====================
   const start = () => {
-    // 侧栏未加入提示全站运行，但只依赖 Torn 原生 DOM
-    startSidebarOcReminder();
+    // "还未加入 OC"提醒已下线（1.3.5）：不再调用 startSidebarOcReminder / updateMembershipStatus
 
     // 卡片增强和配置网络请求只在 faction 页面运行
     if (location.pathname.toLowerCase() !== "/factions.php") return;
